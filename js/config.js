@@ -232,3 +232,10 @@ const DEFAULT_HEADER_ROW   = 6;
 // Lihat js/apps-script-vmd-5store-sync.gs untuk kode backend + cara deploy.
 const VMD_5STORE_CODES      = ['E281', 'E113', 'E029', 'M091', 'M019'];
 const VMD_5STORE_SYNC_PROXY = '/.netlify/functions/vmd-5store-sync';
+
+// ── VMD COMPLIANCE → "Database Performance Store Pilot" (Google Sheet) sync ──
+// Sheet terpisah (punya tim Region 5 lain), tab "Database" — log mingguan per
+// toko/parameter. VMD Compliance masuk sebagai baris Parameter=Operation,
+// Sub Parameter=VMD Compliance, 1 baris per "Minggu Ke" berjalan.
+// Lihat js/apps-script-vmd-database-pilot-sync.gs untuk kode backend + cara deploy.
+const VMD_DB_PILOT_SYNC_PROXY = '/.netlify/functions/vmd-database-pilot-sync';

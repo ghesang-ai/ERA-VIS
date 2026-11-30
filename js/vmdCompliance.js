@@ -441,10 +441,49 @@ async function _pushVmd5StoreToSheet(info, opts) {
   }
 }
 
+// ── SYNC: kirim scoring 5 toko mall ke "Database Performance Store Pilot"
+// (tab "Database", 1 baris per toko per Minggu Ke berjalan)
+// Lihat js/apps-script-vmd-database-pilot-sync.gs + netlify/functions/vmd-database-pilot-sync.js
+function _vmdCurrentWeekOfMonth() {
+  const day = new Date().getDate();
+  return Math.min(Math.ceil(day / 7), 5);
+}
+
+async function _pushVmd5StoreToDbPilot(info, opts) {
+  const silent = Boolean(opts && opts.silent);
+  if (typeof VMD_5STORE_CODES === 'undefined' || !VMD_5STORE_CODES.length) return;
+
+  const codes = new Set(VMD_5STORE_CODES.map(c => c.toUpperCase()));
+  const stores = vmdState.rows
+    .filter(r => codes.has((r.code || '').toUpperCase()))
+    .map(r => ({ namaToko: r.name, score: r.score }));
+  if (!stores.length) {
+    if (!silent) toast('Tidak ada toko dari 5 Store Mall di Region/bulan yang sedang dipilih.', 'warn');
+    return;
+  }
+
+  const mingguKe = _vmdCurrentWeekOfMonth();
+  try {
+    const resp = await fetch(VMD_DB_PILOT_SYNC_PROXY, {
+      method : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body   : JSON.stringify({ tahun: info.year, bulan: info.num, mingguKe, stores }),
+    });
+    const data = await resp.json();
+    if (!data || data.ok === false) throw new Error((data && data.error) || 'gagal sync');
+    if (!silent) toast(`Terkirim ke Database Performance Store Pilot, Minggu ${mingguKe} (${data.written || 0} toko).`, 'success');
+  } catch (err) {
+    console.warn('[VMD] sync database pilot gagal:', err.message);
+    if (!silent) toast('Gagal kirim ke Database Performance Store Pilot: ' + err.message, 'error');
+  }
+}
+
 // Dipanggil dari tombol manual "Kirim ke 5 Store Mall"
 async function pushVmd5StoreToSheet() {
   if (!vmdState.rows.length) { toast('Generate compliance dulu.', 'warn'); return; }
-  await _pushVmd5StoreToSheet(_vmdMonthInfo(vmdState.monthKey));
+  const info = _vmdMonthInfo(vmdState.monthKey);
+  await _pushVmd5StoreToSheet(info);
+  await _pushVmd5StoreToDbPilot(info);
 }
 
 
