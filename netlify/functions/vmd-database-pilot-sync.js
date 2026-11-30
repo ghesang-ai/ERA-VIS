@@ -11,7 +11,7 @@
 
 // ⚠️ Isi URL ini SETELAH deploy js/apps-script-vmd-database-pilot-sync.gs
 // sebagai Web App (Deploy → New deployment → Web app → Execute as Me → Anyone).
-const APPS_SCRIPT_URL = '';
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyVqzXpfCbRuTs-5kG3o8b95Xo5TYoPlp0OKCuwA5jul1JD75Ta8kvFTaS6v9Xl9ehf/exec';
 
 const HEADERS = {
   'Access-Control-Allow-Origin' : '*',
