@@ -147,7 +147,7 @@ async function _fetchVmdMatrix(monthKey, regionKey) {
     storeMap.set(m.code, {
       code   : m.code,
       name   : m.name,
-      region : '',          // diisi dari data campaign jika ada
+      regions: new Set(),   // semua region yg pernah muncul dari campaign manapun bulan ini
       city   : '',
       cells  : {},          // { campaignId: 'DONE' | 'NOT DONE' }  (alokasi)
     });
@@ -164,7 +164,11 @@ async function _fetchVmdMatrix(monthKey, regionKey) {
       // Scope dikunci ke 119 master. Toko di alokasi campaign yang TIDAK ada
       // di master diabaikan (di luar cakupan compliance bulanan).
       if (!row) continue;
-      if (s.region && !row.region) row.region = s.region;
+      // Kumpulkan SEMUA region yang pernah tercatat untuk toko ini bulan ini —
+      // kalau cuma ambil region dari campaign pertama yang ketemu, satu data
+      // region yang salah/typo di satu campaign saja bisa bikin toko itu
+      // hilang total dari region yang benar (lihat kasus E281).
+      if (s.region) row.regions.add(s.region.trim().toUpperCase());
       if (s.city   && !row.city)   row.city   = s.city;
       row.cells[c.id] = (s.status === STATUS.DONE) ? 'DONE' : 'NOT DONE';
     }
@@ -173,7 +177,8 @@ async function _fetchVmdMatrix(monthKey, regionKey) {
   // ── 3) Filter region (toko tanpa region tetap tampil → master selalu lengkap)
   let rowsArr = [...storeMap.values()];
   if (regionKey !== 'ALL') {
-    rowsArr = rowsArr.filter(r => !r.region || r.region.toUpperCase() === regionKey.toUpperCase());
+    const rk = regionKey.toUpperCase();
+    rowsArr = rowsArr.filter(r => r.regions.size === 0 || r.regions.has(rk));
   }
 
   // ── 4) Hitung SCORING per toko (hanya program yang dialokasi) ─────
