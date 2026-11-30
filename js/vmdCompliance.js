@@ -416,7 +416,10 @@ async function _pushVmd5StoreToSheet(info, opts) {
   const stores = vmdState.rows
     .filter(r => codes.has((r.code || '').toUpperCase()))
     .map(r => ({ code: r.code, score: r.score }));
-  if (!stores.length) return;
+  if (!stores.length) {
+    if (!silent) toast('Tidak ada toko dari 5 Store Mall di Region/bulan yang sedang dipilih.', 'warn');
+    return;
+  }
 
   try {
     const resp = await fetch(VMD_5STORE_SYNC_PROXY, {
