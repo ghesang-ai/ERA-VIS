@@ -66,6 +66,34 @@ const RV_SUB_TYPES = {
   'poster-table'   : { name: 'Poster Table' },
 };
 
+// Jenis wall → kolom JENIS MEDIA / BAHAN di BOQ (lihat pola "Draft BOQ Wall
+// Branding_Region 5.xlsx": tiap jenis wall selalu dipasangkan bahan yang sama)
+const RV_BOQ_MEDIA = {
+  'kasir'        : { jenis: 'WALLBRANDING KASIR', bahan: 'Sticker Blockout' },
+  'custom'       : { jenis: 'WALLBRANDING',       bahan: 'Sticker Blockout' },
+  'lightbox'     : { jenis: 'BRANDING LIGHTED',   bahan: 'Fabric Finishing Jahit Silicone' },
+  'poster-table' : { jenis: 'MEDIA PROMO',        bahan: 'Sticker Outdoor Blockout' },
+};
+function rvBoqMediaKey(w) {
+  const raw = w.rawType || (w.type && w.type.key) || '';
+  if (/kasir/i.test(raw)) return 'kasir';
+  if (/lightbox/i.test(raw)) return 'lightbox';
+  if (/poster/i.test(raw)) return 'poster-table';
+  return 'custom';
+}
+
+// ALAMAT lookup — dari "ALAMAT & DATA STO PERIODE DESEMBER 2026 REGION 5.xlsx"
+// kolom AT (Store Address), key = kolom B (SAP Code / Plant Code)
+let rvAddressMap = null;
+async function rvLoadAddresses() {
+  if (rvAddressMap) return rvAddressMap;
+  try {
+    const res = await fetch('assets/revisual/store-addresses.json');
+    rvAddressMap = res.ok ? await res.json() : {};
+  } catch (e) { rvAddressMap = {}; }
+  return rvAddressMap;
+}
+
 let rvRows = [];
 let rvInited = false;
 let rvMock = false;
@@ -115,7 +143,7 @@ function rvBuildReal(items) {
       status: it.status === 'REVISI' ? 'REVISI' : 'SUBMIT',
       sl: it.nama, hp: it.hp, revisi: it.note || '',
       ticket: it.ticket, time: fmt(it.submittedAt) + (it.version > 1 ? ` · v${it.version}` : ''),
-      walls: it.walls.map(w => ({ type: RV_SUB_TYPES[w.type] || null, w: w.w, h: w.h, photos: w.photos, img: rvPhotoUrl(w.photos.depan) })),
+      walls: it.walls.map(w => ({ type: RV_SUB_TYPES[w.type] || null, rawType: w.type, w: w.w, h: w.h, photos: w.photos, img: rvPhotoUrl(w.photos.depan) })),
     };
   });
 }
@@ -352,4 +380,38 @@ function rvExportExcel() {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Wall Branding');
   XLSX.writeFile(wb, `ERA-REVISUAL_Wall-Branding_${new Date().toISOString().slice(0, 10)}${rvMock ? '_MOCKUP' : ''}.xlsx`);
+}
+
+// ── Export BOQ ─────────────────────────────────────────────────────
+// Format kolom sama persis dengan "Draft BOQ Wall Branding_Region 5.xlsx":
+// NOMOR · KODE STORE · NAMA STORE · REGION · UKURAN · JENIS MEDIA · FOTO ·
+// BAHAN · QTY · KETERANGAN · ALAMAT · HARGA · TOTAL
+// Hanya toko yang sudah submit (SUBMIT/REVISI) dengan data wall terukur yang
+// masuk. ALAMAT otomatis diambil dari assets/revisual/store-addresses.json
+// (hasil export kolom AT "Store Address" file ALAMAT & DATA STO).
+async function rvExportBOQ() {
+  if (typeof XLSX === 'undefined') { toast('Library Excel belum ter-load', 'error'); return; }
+  const addresses = await rvLoadAddresses();
+  const origin = location.origin;
+  const rows = [['NOMOR', 'KODE STORE', 'NAMA STORE', 'REGION', 'UKURAN', 'JENIS MEDIA', 'FOTO', 'BAHAN', 'QTY', 'KETERANGAN', 'ALAMAT', 'HARGA', 'TOTAL']];
+  let n = 0;
+  rvRows
+    .filter(r => (r.status === 'SUBMIT' || r.status === 'REVISI') && r.walls.length)
+    .forEach(r => {
+      const alamat = addresses[String(r.code).toUpperCase()] || '';
+      r.walls.forEach(w => {
+        const media = RV_BOQ_MEDIA[rvBoqMediaKey(w)];
+        const foto = w.photos && w.photos.depan ? origin + rvPhotoUrl(w.photos.depan) : (w.img || '');
+        rows.push([
+          ++n, r.code, r.name, 'REGION 5',
+          `L : ${w.w} cm x T : ${w.h} cm`,
+          media.jenis, foto, media.bahan, '1 Pcs', 'Produksi & Pasang',
+          alamat, '', '',
+        ]);
+      });
+    });
+  if (n === 0) { toast('Belum ada toko dengan data wall terukur untuk di-BOQ-kan', 'error'); return; }
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'REGION 5');
+  XLSX.writeFile(wb, `ERA-REVISUAL_BOQ-Wall-Branding_Region5_${new Date().toISOString().slice(0, 10)}${rvMock ? '_MOCKUP' : ''}.xlsx`);
 }
