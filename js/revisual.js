@@ -385,33 +385,86 @@ function rvExportExcel() {
 // ── Export BOQ ─────────────────────────────────────────────────────
 // Format kolom sama persis dengan "Draft BOQ Wall Branding_Region 5.xlsx":
 // NOMOR · KODE STORE · NAMA STORE · REGION · UKURAN · JENIS MEDIA · FOTO ·
-// BAHAN · QTY · KETERANGAN · ALAMAT · HARGA · TOTAL
+// BAHAN · QTY · KETERANGAN · ALAMAT · HARGA · TOTAL — kolom FOTO berisi
+// gambar asli (ditempel ke sel), bukan link, sama seperti file contoh.
 // Hanya toko yang sudah submit (SUBMIT/REVISI) dengan data wall terukur yang
 // masuk. ALAMAT otomatis diambil dari assets/revisual/store-addresses.json
 // (hasil export kolom AT "Store Address" file ALAMAT & DATA STO).
+const RV_BOQ_HEADER = ['NOMOR', 'KODE STORE', 'NAMA STORE', 'REGION', 'UKURAN', 'JENIS MEDIA', 'FOTO', 'BAHAN', 'QTY', 'KETERANGAN', 'ALAMAT', 'HARGA', 'TOTAL'];
+
+async function rvFetchImageBuffer(url) {
+  if (!url) return null;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.arrayBuffer();
+  } catch (e) {
+    console.warn('[ERA-REVISUAL] gagal ambil foto untuk BOQ:', url, e.message);
+    return null;
+  }
+}
+
 async function rvExportBOQ() {
-  if (typeof XLSX === 'undefined') { toast('Library Excel belum ter-load', 'error'); return; }
+  if (typeof ExcelJS === 'undefined') { toast('Library Excel (ExcelJS) belum ter-load', 'error'); return; }
+  const boqRows = rvRows.filter(r => (r.status === 'SUBMIT' || r.status === 'REVISI') && r.walls.length);
+  if (!boqRows.length) { toast('Belum ada toko dengan data wall terukur untuk di-BOQ-kan', 'error'); return; }
+
+  toast('Menyiapkan BOQ & mengunduh foto toko…', 'info');
   const addresses = await rvLoadAddresses();
   const origin = location.origin;
-  const rows = [['NOMOR', 'KODE STORE', 'NAMA STORE', 'REGION', 'UKURAN', 'JENIS MEDIA', 'FOTO', 'BAHAN', 'QTY', 'KETERANGAN', 'ALAMAT', 'HARGA', 'TOTAL']];
+
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('REGION 5');
+  ws.columns = [
+    { key: 'no', width: 7 }, { key: 'kode', width: 12 }, { key: 'nama', width: 26 },
+    { key: 'region', width: 10 }, { key: 'ukuran', width: 18 }, { key: 'jenis', width: 18 },
+    { key: 'foto', width: 18 }, { key: 'bahan', width: 26 }, { key: 'qty', width: 12 },
+    { key: 'ket', width: 28 }, { key: 'alamat', width: 48 }, { key: 'harga', width: 14 }, { key: 'total', width: 14 },
+  ];
+  const header = ws.addRow(RV_BOQ_HEADER);
+  header.eachCell(c => {
+    c.font = { bold: true };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
+    c.alignment = { horizontal: 'center', vertical: 'middle' };
+    c.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+  });
+
   let n = 0;
-  rvRows
-    .filter(r => (r.status === 'SUBMIT' || r.status === 'REVISI') && r.walls.length)
-    .forEach(r => {
-      const alamat = addresses[String(r.code).toUpperCase()] || '';
-      r.walls.forEach(w => {
-        const media = RV_BOQ_MEDIA[rvBoqMediaKey(w)];
-        const foto = w.photos && w.photos.depan ? origin + rvPhotoUrl(w.photos.depan) : (w.img || '');
-        rows.push([
-          ++n, r.code, r.name, 'REGION 5',
-          `L : ${w.w} cm x T : ${w.h} cm`,
-          media.jenis, foto, media.bahan, '1 Pcs', 'Produksi & Pasang',
-          alamat, '', '',
-        ]);
+  for (const r of boqRows) {
+    const alamat = addresses[String(r.code).toUpperCase()] || '';
+    for (const w of r.walls) {
+      const media = RV_BOQ_MEDIA[rvBoqMediaKey(w)];
+      const photoUrl = w.photos && w.photos.depan ? origin + rvPhotoUrl(w.photos.depan) : (w.img ? new URL(w.img, origin).href : '');
+      const row = ws.addRow({
+        no: ++n, kode: r.code, nama: r.name, region: 'REGION 5',
+        ukuran: `L : ${w.w} cm x T : ${w.h} cm`,
+        jenis: media.jenis, foto: '', bahan: media.bahan, qty: '1 Pcs', ket: 'Produksi & Pasang',
+        alamat, harga: '', total: '',
       });
-    });
-  if (n === 0) { toast('Belum ada toko dengan data wall terukur untuk di-BOQ-kan', 'error'); return; }
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'REGION 5');
-  XLSX.writeFile(wb, `ERA-REVISUAL_BOQ-Wall-Branding_Region5_${new Date().toISOString().slice(0, 10)}${rvMock ? '_MOCKUP' : ''}.xlsx`);
+      row.eachCell(c => {
+        c.alignment = { vertical: 'middle', wrapText: true, horizontal: (c.col === 10 || c.col === 11) ? 'left' : 'center' };
+        c.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+      });
+      row.height = 85;
+
+      const buf = await rvFetchImageBuffer(photoUrl);
+      if (buf) {
+        const imgId = wb.addImage({ buffer: buf, extension: 'jpeg' });
+        ws.addImage(imgId, { tl: { col: 6, row: row.number - 1 }, ext: { width: 110, height: 110 }, editAs: 'oneCell' });
+      } else if (photoUrl) {
+        row.getCell('foto').value = { text: 'Buka foto', hyperlink: photoUrl };
+      }
+    }
+  }
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `ERA-REVISUAL_BOQ-Wall-Branding_Region5_${new Date().toISOString().slice(0, 10)}${rvMock ? '_MOCKUP' : ''}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(a.href);
+  toast(`BOQ terunduh — ${n} baris`, 'success');
 }
